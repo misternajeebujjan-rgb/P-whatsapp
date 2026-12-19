@@ -1,0 +1,8 @@
+{
+  "appId": "com.pwhatsapp.app",
+  "appName": "P-whatsapp",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
