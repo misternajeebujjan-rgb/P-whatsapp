@@ -198,7 +198,7 @@ input{font-family:inherit}
     <h2>P-whatsapp</h2>
     <p class="sub" id="authSub">Wapas aane par khush amdeed 👋</p>
     <div class="fld" id="nameF" style="display:none"><span>👤</span><input id="name" placeholder="Aapka naam"></div>
-    <div class="fld"><span>✉️</span><input id="email" type="email" placeholder="Email" autocomplete="email"></div>
+    <div class="fld"><span>📱</span><input id="phone" type="tel" inputmode="tel" placeholder="Phone number (03XX XXXXXXX)" autocomplete="tel"></div>
     <div class="fld"><span>🔒</span><input id="pass" type="password" placeholder="Password (kam az kam 6)" autocomplete="current-password"></div>
     <div class="err" id="authErr"></div>
     <button class="btn" id="authBtn">Login</button>
@@ -210,7 +210,7 @@ input{font-family:inherit}
 <div id="home" class="screen">
   <div class="hd"><h1>P-whatsapp</h1><button class="ib" id="menuBtn">⚙️</button></div>
   <div class="tabs"><div id="tChats" class="on">CHATS</div><div id="tUsers">LOG</div><div class="ind" id="ind"></div></div>
-  <div class="sr" id="sr"><input id="q" placeholder="🔍  Naam ya email se dhoondein"></div>
+  <div class="sr" id="sr"><input id="q" placeholder="🔍  Naam ya number se dhoondein"></div>
   <div class="list" id="list"></div>
   <button class="fab" id="fab">💬</button>
 </div>
@@ -258,6 +258,26 @@ input{font-family:inherit}
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS = { get(k,d){ try{ const v = localStorage.getItem(k); return v === null ? d : v; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
+const PHONE_DOMAIN = 'pwhatsapp.app';
+function normPhone(s){
+  let d = String(s || '').replace(/\D/g, '');
+  if(d.startsWith('00')) d = d.slice(2);
+  else if(d.startsWith('0')) d = '92' + d.slice(1);
+  else if(d.length === 10 && d[0] === '3') d = '92' + d;
+  return d;
+}
+const phoneToEmail = d => d + '@' + PHONE_DOMAIN;
+const showPhone = p => p ? '+' + p : '';
+function friendlyErr(e){
+  const c = e.code || '';
+  if(c.includes('email-already-in-use')) return 'Ye number pehle se registered hai. Login karein.';
+  if(c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') || c.includes('invalid-login')) return 'Number ya password ghalat hai.';
+  if(c.includes('weak-password')) return 'Password kam az kam 6 characters ka rakhein.';
+  if(c.includes('operation-not-allowed')) return 'Firebase mein Email/Password sign-in enable karein.';
+  if(c.includes('network')) return 'Internet check karein.';
+  if(c.includes('too-many-requests')) return 'Bohat koshishein. Thori der baad try karein.';
+  return (e.message || 'Error').replace('Firebase: ','').replace(/\(auth\/.*\)\.?/,'');
+}
 const initial = n => (n || '?').trim().charAt(0).toUpperCase();
 function avStyle(n){ let h = 0; for(const c of (n||'?')) h = (h*31 + c.charCodeAt(0)) % 360; return `background:linear-gradient(135deg,hsl(${h} 62% 46%),hsl(${(h+45)%360} 72% 58%))`; }
 function fmtTime(t){ if(!t || !t.toDate) return ''; return t.toDate().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
@@ -339,18 +359,19 @@ $('authSwitch').onclick = () => {
   $('authErr').textContent = ''; snd('tab');
 };
 async function doAuth(){
-  const email = $('email').value.trim(), pass = $('pass').value, name = $('name').value.trim();
+  const ph = normPhone($('phone').value), pass = $('pass').value, name = $('name').value.trim();
   $('authErr').textContent = ''; ac();
-  if(!email || !pass) return $('authErr').textContent = 'Email aur password likhein';
+  if(ph.length < 10 || ph.length > 15) return $('authErr').textContent = 'Sahi phone number likhein (jaise 0300 1234567)';
+  if(!pass) return $('authErr').textContent = 'Password likhein';
   $('authBtn').classList.add('busy');
   try{
     if(mode === 'signup'){
       if(!name){ $('authBtn').classList.remove('busy'); return $('authErr').textContent = 'Apna naam likhein'; }
-      const c = await auth.createUserWithEmailAndPassword(email, pass);
+      const c = await auth.createUserWithEmailAndPassword(phoneToEmail(ph), pass);
       await c.user.updateProfile({displayName: name});
-      await db.collection('users').doc(c.user.uid).set({name, email, online:true, lastSeen: ts()});
-    } else await auth.signInWithEmailAndPassword(email, pass);
-  }catch(e){ $('authErr').textContent = e.message.replace('Firebase: ','').replace(/\(auth\/.*\)\.?/,''); }
+      await db.collection('users').doc(c.user.uid).set({name, phone: ph, online:true, lastSeen: ts()});
+    } else await auth.signInWithEmailAndPassword(phoneToEmail(ph), pass);
+  }catch(e){ $('authErr').textContent = friendlyErr(e); }
   $('authBtn').classList.remove('busy');
 }
 $('authBtn').onclick = doAuth;
@@ -369,10 +390,10 @@ auth.onAuthStateChanged(async u => {
     const ref = db.collection('users').doc(u.uid);
     try{
       const snap = await ref.get();
-      if(!snap.exists) await ref.set({name: u.displayName || u.email.split('@')[0], email: u.email, online:true, lastSeen: ts()});
+      if(!snap.exists) await ref.set({name: u.displayName || u.email.split('@')[0], phone: u.email.split('@')[0], online:true, lastSeen: ts()});
     }catch(e){ toast('Firestore rules / config check karein'); }
     $('myName').textContent = u.displayName || u.email.split('@')[0];
-    $('myEmail').textContent = u.email;
+    $('myEmail').textContent = showPhone(u.email.split('@')[0]);
     $('myAv').textContent = initial($('myName').textContent); $('myAv').style.cssText = avStyle($('myName').textContent);
     setPresence(true); startHome(); show('home');
   } else {
@@ -435,12 +456,12 @@ function renderList(){
     });
   } else {
     const q = $('q').value.toLowerCase();
-    const f = allUsers.filter(u => (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q));
+    const f = allUsers.filter(u => (u.name || '').toLowerCase().includes(q) || (u.phone || '').includes(q.replace(/\D/g,'') || '\u0000'));
     if(!f.length) html = '<div class="empty"><span class="big">🔍</span><b>Koi user nahi mila</b><br>Dost ko bolein P-whatsapp mein<br>account banaye.</div>';
     f.forEach((u, i) => {
       html += `<div class="row" data-id="${esc(u.id)}" style="animation-delay:${Math.min(i,10)*40}ms">
         <div class="av" style="${avStyle(u.name)}">${esc(initial(u.name))}${u.online ? '<span class="dot"></span>' : ''}</div>
-        <div class="meta"><div class="nm">${esc(u.name)}</div><div class="ls ${u.online ? 'on' : ''}">${u.online ? 'online' : esc(u.email || '')}</div></div></div>`;
+        <div class="meta"><div class="nm">${esc(u.name)}</div><div class="ls ${u.online ? 'on' : ''}">${u.online ? 'online' : esc(showPhone(u.phone))}</div></div></div>`;
     });
   }
   $('list').innerHTML = html;
